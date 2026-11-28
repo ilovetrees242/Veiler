@@ -15,9 +15,7 @@ log_warn(){
     echo -e "${ORANGE}WARNING >>>${WHITE} $1${NC}"
 }
 log_err(){
-    if [ "$1" == "noexit" ];then 
-        echo -e "${RED}ERROR >>>${WHITE} $2${NC}"
-    else
+    if [ "$1" == "noexit" ]; then echo -e "${RED}ERROR >>>${WHITE} $2${NC}"; else
         echo -e "${RED}ERROR >>>${WHITE} $1${NC}"
         exit 1
     fi
@@ -25,18 +23,10 @@ log_err(){
 }
 log_info(){
     case $1 in
-        tip)
-            echo -e "${BLUE}Tip >>>${WHITE} $2${NC}"
-        ;;
-        imp)
-            echo -e "${YELLOW}Important >>>${WHITE} $2${NC}"    
-        ;;
-        notice)
-            echo -e "${YELLOW}Notice >>>${WHITE} $2${NC}"    
-        ;;
-        activity)
-            echo -e "${YELLOW}Activity >>>${WHITE} $2${NC}"    
-        ;;
+        tip) echo -e "${BLUE}Tip >>>${WHITE} $2${NC}";;
+        imp) echo -e "${YELLOW}Important >>>${WHITE} $2${NC}";;
+        notice) echo -e "${YELLOW}Notice >>>${WHITE} $2${NC}";;
+        activity) echo -e "${YELLOW}Activity >>>${WHITE} $2${NC}";;
     esac
 }
 VEILERCUSTOMCONF=0
@@ -103,7 +93,7 @@ VEILERCACHEPATH="/var/cache/Veiler/"
 VEILERDBPATH="/var/db/Veiler"
 VEILERPREFIX="/usr"
 PROCESSID=""
-PKGREPO="https://ilovetrees242.github.io/Supplements/Website/Packages"
+PKGREPO="https://github.com/ilovetrees242/veiler-pkgs/raw/refs/heads/main/"
 USEFLAGS=""
 GLOBALUSEFLAGS=()
 LOCALUSEFLAGS=()
@@ -811,8 +801,9 @@ case $1 in
             CONT=0
             if [ ! -d "$VEILERDBPATH/sync/$PACKAGE" ]; then 
                 for ALIAS in $(find $VEILERDBPATH/sync -name "aliases" | xargs grep "$PACKAGE"); do
-                    if [ "$PACKAGE" == "$(echo $ALIAS | sed 's/.*://')" ]; then
-                        PACKAGES+=("$(echo $ALIAS | sed 's/.*sync\///; s/\/.*//')")
+                    if [ "$PACKAGE" == "${ALIAS#*:}" ]; then
+                        PKGPATH=$(dirname $ALIAS)
+                        PACKAGES+=${PKGPATH#*sync/}
                         CONT=1
                     fi
                 done
