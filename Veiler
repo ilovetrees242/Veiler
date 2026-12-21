@@ -29,7 +29,6 @@ log_info(){
         activity) echo -e "${YELLOW}Activity >>>${WHITE} $2${NC}";;
     esac
 }
-VEILERCUSTOMCONF=0
 while [ $# -gt 0 ]; do
     case $1 in 
         --*)
@@ -67,10 +66,12 @@ while [ $# -gt 0 ]; do
     shift
 done
 for((i=0; i < ${#OPTIONS[@]}; i++)){
-    if [ "${OPTIONS[$i]}" == "--config" -a -s $VEILERCONFIGPATH ]; then
+    if [ "${OPTIONS[$i]}" == "--config" ]; then
         VEILERCONFIGPATH=${OPTIONS[$((i+1))]}
-        VEILERCUSTOMCONF=1
         log_info notice "Using $VEILERCONFIGPATH as config"
+        break;
+    else
+        VEILERCONFIGPATH="/etc/Veiler/veiler.conf"
     fi
 }
 # Main package manager related variables
@@ -100,12 +101,6 @@ LOCALUSEFLAGS=()
 STACK=()
 COUNTER=0
 
-if [ $VEILERCUSTOMCONF -eq 0 -a -s $VEILERCONFIGPATH ]; then 
-    . /etc/Veiler/veiler.conf
-elif [ $VEILERCUSTOMCONF -eq 1 ]; then 
-    . $VEILERCONFIGPATH
-fi
-
 # Package handling related variables
 declare -a PKGNAME PKGVERSION
 declare -A visited visiting
@@ -133,16 +128,29 @@ TOTALUNINSTSIZE=0
 TOTALDOWNLOADSIZE=0
 TOTALUPGRADESIZE=0
 TOTALUPGRADESIZEWODOC=0
-WODOCINSTSIZE=0
+TOTALWODOCINSTSIZE=0
 SIZEBUFFER=0
 
 # Extra variables
 
 TRAPSET=0
 
-
 trap 'veiler_stop_animation' TERM 
 trap 'echo -e "\n${YELLOW}Interrupted${NC}"; veiler_stop_animation; exit 1' INT
+
+# Extra stuff
+
+if [ ! -d $VEILERDBPATH/sync ]; then mkdir -p $VEILERDBPATH/sync; fi
+if [ ! -d $VEILERCACHEPATH ]; then mkdir -p $VEILERCACHEPATH/sync; fi
+
+# End extra stuff
+
+if [[ "$VEILERCONFIGPATH" == "/etc/Veiler/veiler.conf" || -z "$VEILERCONFIGPATH" ]]; then 
+    . /etc/Veiler/veiler.conf
+else
+    . $VEILERCONFIGPATH
+fi
+[ $VEILERQUIET -eq 0 ] && WGETFLAGS="-nv --show-progress" || WGETFLAGS="-q --show-progress"
 
 # --- Functions ---
 play_animation(){
@@ -191,8 +199,6 @@ checkIfAlreadyInstalled(){
     echo ${newPackages[@]}
 }
 getBuildTarballs(){
-    local WGETFLAGS="--show-progress"
-    [ $VEILERQUIET -eq 0 ] && WGETFLAGS="-nv $WGETFLAGS" || WGETFLAGS="-q $WGETFLAG"
     log_info imp "Fetching package(s)... ${GRAY}[${#PKGNAME[@]}]"
     for((i=0; i < ${#PKGNAME[@]}; i++)){
         source $VEILERDBPATH/sync/${PKGNAME[$i]}/info
@@ -212,7 +218,7 @@ getBuildTarballs(){
             source $VEILERDBPATH/sync/${PKGNAME[$i]}/info
         fi
         if [ ! -f "build-"${PKGNAME[$i]}"-"${PKGVERSION[$i]}".tar.gz" ]; then
-            wget -q --show-progress "$PKGREPO"/build-"${PKGNAME[$i]}"-"${PKGVERSION[$i]}".tar.gz
+            wget $WGETFLAGS "$PKGREPO"/build-"${PKGNAME[$i]}"-"${PKGVERSION[$i]}".tar.gz
             if [ $? -ne 0 ]; then
                 log_err noexit "$GRAY($((i+1))/${#PKGNAME[@]})${WHITE} Could not download the package ${YELLOW}${PKGNAME[$i]}${WHITE}!" 
                 log_info tip "Maybe try running $0 ${GRAY}sync?${NC}" 
@@ -224,7 +230,7 @@ getBuildTarballs(){
                     source $VEILERDBPATH/sync/$MOONBASEPKG/info
                     log_info imp "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Verifying base package integrity ${BLUE}>>>${WHITE} For the package ${BLUE}>>> ${GRAY}[${PKGNAME[$i]}]${NC}"
                     if [[ -n "$SHA256SUM" && ${#SHA256SUM} -eq 64 ]]; then
-                        BUFFER=$(sha256sum build-"$MOONPK G".tar.gz)
+                        BUFFER=$(sha256sum build-"$MOONPKG".tar.gz)
                         if [ "${BUFFER%% *}" != "$SHA256SUM" ]; then
                             log_err noexit "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Could not verify package integrity for the build tarball of the base package ${RED}>>> ${WHITE}$MOONPKGNAME of the package ${RED}>>>${WHITE}${PKGNAME[$i]}"
                             log_info notice "Expected sha256sum hash: $SHA256SUM" 
@@ -278,8 +284,6 @@ extractBuildTarballs(){
     }
 }
 getSources(){
-    local WGETFLAGS="--show-progress"
-    [ $VEILERQUIET -eq 0 ] && WGETFLAGS="-nv $WGETFLAGS" || WGETFLAGS="-q $WGETFLAGS"
     log_info imp "Getting source(s) [ ${YELLOW}${#PKGNAME[@]}${WHITE} ]..."
     for((i=0; i < ${#PKGNAME[@]}; i++)){
         pushd "build-"${PKGNAME[$i]}"-"${PKGVERSION[$i]}"" &> /dev/null
@@ -310,9 +314,10 @@ getSources(){
                 fi
             fi      
             if [ -s $VEILERDBPATH/sync/${PKGNAME[$i]}/additionaldownloads ]; then
+                local LINECOUNT=$(wc -l $VEILERDBPATH/sync/${PKGNAME[$i]}/additionaldownloads)
                 while read filename; do
-                    if [ ! -f "$(echo $filename | sed 's/.*\///')" ]; then
-                        log_info imp "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Downloading additional file ${GRAY}($filename)${WHITE}for the package ${BLUE}>>>${WHITE} ${PKGNAME[$i]} ${BLUE}<<< ${WHITE}$(wc -l $VEILERDBPATH/sync/${PKGNAME[$i]}/additionaldownloads | sed 's/\s.*//')${NC}"
+                    if [ ! -f "${filename##*/}" ]; then
+                        log_info imp "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Downloading additional file ${GRAY}(${filename##*/})${WHITE} for the package ${BLUE}>>>${WHITE} ${PKGNAME[$i]} ${BLUE}<<< ${WHITE}$(wc -l $VEILERDBPATH/sync/${PKGNAME[$i]}/additionaldownloads | sed 's/\s.*//')${NC}"
                        if [ $VEILERQUIET -eq 1 ]; then
                            wget -q --show-progress $filename
                        else
@@ -335,14 +340,7 @@ getPatches(){
             if [ -s "$VEILERDBPATH/sync/${PKGNAME[$i]}/patches" ]; then
                 while read ptch; do
                     if [ ! -f "${ptch##*/}" ]; then
-                        if [ $VEILERQUIET -eq 0 ]; then
-                            wget -nv $ptch
-                        else
-                            wget -nv -q $ptch
-                        fi
-                        if [ $? -ne 0 ]; then
-                            log_err "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Failed to download the patch ${RED}${ptch##*/}${WHITE} for ${RED}>>> ${PKGNAME[$i]}"
-                        fi
+                        wget $WGETFLAGS $ptch || log_err "${GRAY}($((i+1))/${#PKGNAME[@]})${WHITE} Failed to download the patch ${RED}${ptch##*/}${WHITE} for ${RED}>>> ${PKGNAME[$i]}"
                     fi
                 done < "$VEILERDBPATH/sync/${PKGNAME[$i]}/patches"
             fi
@@ -353,21 +351,12 @@ checkDiskSpace(){
     AVAILSPACE=$(df --output=avail | sed -n '2p')
     AVAILSPACE=$((AVAILSPACE*1024))
     if [ $VEILERERREXIT -eq 0 ]; then
-       if [ $VEILERDOC -eq 1 ]; then
-           if [ $AVAILSPACE -le $((TOTALINSTSIZE+TOTALDSR)) ]; then
-               log_err noexit "Insufficient disk space!"
-               log_err noexit "Required ${YELLOW}> $(((TOTALINSTSIZE+TOTALDSR)/1024/1024)) MiB <${NC} "
-               log_err noexit "Available ${YELLOW}> $((AVAILSPACE/1024/1024)) MiB <${NC}"
-               exit 1
-           fi
-       else
-           if [ $AVAILSPACE -le $((WODOCTOTALINSTSIZE+TOTALDSR)) ]; then
-               log_err noexit "Insufficient disk space!"
-               log_err noexit "Required ${YELLOW}> $(((WODOCTOTALINSTSIZE+TOTALDSR)/1024/1024)) MiB <${NC} "
-               log_err noexit "Available ${YELLOW}> $((AVAILSPACE/1024/1024)) MiB <${NC}"
-               exit 1
-           fi
-       fi
+        if [ $AVAILSPACE -le $((TOTALDSR)) ]; then
+            log_err noexit "Insufficient disk space!"
+            log_err noexit "Required ${YELLOW}> $(((TOTALDSR)/1024/1024)) MiB <${NC} "
+            log_err noexit "Available ${YELLOW}> $((AVAILSPACE/1024/1024)) MiB <${NC}"
+            exit 1
+        fi
     else
         return
     fi
@@ -405,7 +394,7 @@ verifyChecksums(){
 buildPackages(){
     export MAKEFLAGS="$MAKEFLAGS"
     export PKG_CONFIG_PATH="$PKGCONFPATH"
-    local NULL=$([$VEILERQUIET -eq 1] && echo "> /dev/null" || echo -n "")
+    local NULL=$([ $VEILERQUIET -eq 1 ] && echo "> /dev/null" || echo -n "")
     USEFLAGS=( ${USEFLAGS[@]} )
     log_info imp "Building the package(s)..."
     GLOBALUSEFLAGS=( ${USEFLAGS[@]} )
@@ -570,7 +559,6 @@ checkIfExcluded(){
     done
     return 0;
 }
-checkIfExcluded "test"
 resolvedeps(){
     # --- Start dependency calculating ---
     if [ $VEILERSKIPDEPS -eq 0 ]; then
@@ -582,19 +570,19 @@ resolvedeps(){
             if [ ${#GLOBALUSEFLAGS[@]} -gt 0 -o -s /etc/Veiler/package.use ]; then
                 USEFLAGS=( ${GLOBALUSEFLAGS[@]} )
                 while read pkg; do
-                    if [ "$(echo $pkg | sed 's/->.*//; s/\s//g')" == "$PACKAGE" ]; then
-                        BUFFER=( "$(echo $pkg | sed "s/.*->//; s/^\s*//")" )
+                    if [ "$(echo ${pkg%%->*})" == "$PACKAGE" ]; then
+                        BUFFER=( "$(echo ${pkg##*->})" )
                         USEFLAGS=( $BUFFER )
                     fi
                 done < /etc/Veiler/package.use
                 for FLAG in ${USEFLAGS[@]}; do
                      if [ -s "$VEILERDBPATH/sync/$PACKAGE/optdependencies" ]; then
                          while read pkg_line; do
-                             if [ "$FLAG" == "$(echo $pkg_line | sed 's/ .*//')" ]; then
-                                 for pkg in "$(echo $pkg_line | sed 's/.* //')"; do
+                             if [ "$FLAG" == "${pkg_line%% *}" ]; then
+                                 for pkg in "${t##${t%% *}}"; do
                                      checkIfExcluded $pkg
                                      if [[ ! -d "$VEILERDBPATH/local/$pkg" && $? -ne 1 ]]; then
-                                        PACKAGES+=( $(echo $pkg_line | sed 's/.* //' ) )
+                                        PACKAGES+=( "$pkg" )
                                      fi
                                 done
                              fi
@@ -803,14 +791,23 @@ case $1 in
                 for ALIAS in $(find $VEILERDBPATH/sync -name "aliases" | xargs grep "$PACKAGE"); do
                     if [ "$PACKAGE" == "${ALIAS#*:}" ]; then
                         PKGPATH=$(dirname $ALIAS)
-                        PACKAGES+=${PKGPATH#*sync/}
+                        PACKAGES+=( "${PKGPATH#*sync/}" )
                         CONT=1
                     fi
                 done
+                while read pkgline; do
+                    if [ "$(echo ${pkgline%%->*})" == "$PACKAGE" ]; then
+                        for pkg in "${pkgline##*->}"; do
+                            PACKAGES+=( "$pkg" )
+                        done
+                        CONT=1
+                    fi
+                done < "$VEILERDBPATH/sync/pkggroups"
+                
                 if [ $CONT -eq 1 ]; then continue; fi
                 veiler_stop_animation 
                 log_err noexit "The requested package ${YELLOW}$PACKAGE${WHITE} could not be found on the database"
-                BUFFER=$(ls "$VEILERDBPATH/sync" | grep "$PACKAGE")
+                BUFFER=$(for PKG in $VEILERDBPATH/sync/*; do echo ${PKG##*/}; done | grep "$PACKAGE")
                 COUNTER=1
                 if [ -n "$BUFFER" ]; then
                     log_info tip "Did you mean: "
@@ -855,28 +852,20 @@ case $1 in
 	        ((TOTALINSTSIZE+=SPACEBUFFER))
 	        SPACEBUFFER=$(sed -n 's/^WODOCINSTALLEDSIZE=//p' $VEILERDBPATH/sync/$PACKAGE/info)
             SPACEBUFFER="$(echo $SPACEBUFFER | sed 's/"//g')"
-    	    ((WODOCINSTSIZE+=SPACEBUFFER))
+    	    ((TOTALWODOCINSTSIZE+=SPACEBUFFER))
 	    done
         checkDiskSpace
-        if [ $VEILERMBE -eq 1 ]; then
-	        ((TOTALDSR=TOTALDSR/1024/1024))
-	        echo -e "${DARKBLUE}*** ${BLUE}Total disk space required: ${WHITE}"$TOTALDSR" MiB${NC}"
-	        ((TOTALDOWNLOADSIZE=TOTALDOWNLOADSIZE/1024/1024))
-            echo -e "${DARKBLUE}*** ${BLUE}Total download size: ${WHITE}"$TOTALDOWNLOADSIZE" MiB${NC}"
-	        ((TOTALINSTSIZE=TOTALINSTSIZE/1024/1024))
-	        echo -e "${DARKBLUE}*** ${BLUE}Total installed size: ${WHITE}"$TOTALINSTSIZE" MiB${NC}"
-	        ((WODOCINSTSIZE=WODOCINSTSIZE/1024/1024))
-            echo -e "${DARKBLUE}*** ${BLUE}Total installed size ( without documentation ): ${WHITE}"$WODOCINSTSIZE" MiB${NC}"
-	    else
-	        ((TOTALDSR/=1024))
-            echo -e "${DARKBLUE}*** ${BLUE}Total disk space required: ${WHITE}"$TOTALDSR" KiB${NC}"
-            ((TOTALDOWNLOADSIZE/=1024))
-	        echo -e "${DARKBLUE}*** ${BLUE}Total download size: ${WHITE}"$TOTALDOWNLOADSIZE" KiB${NC}"
-	        ((TOTALINSTSIZE/=1024))
-            echo -e "${DARKBLUE}*** ${BLUE}Total installed size: ${WHITE}"$TOTALINSTSIZE" KiB${NC}"
-            ((WODOCINSTSIZE/=1024))
-	        echo -e "${DARKBLUE}*** ${BLUE}Total installed size ( without documentation ): ${WHITE}"$WODOCINSTSIZE" KiB${NC}"
-	    fi
+        for var in TOTALDOWNLOADSIZE TOTALINSTSIZE TOTALDSR TOTALWODOCINSTSIZE; do
+            if [ $VEILERMBE -eq 1 ]; then
+                (($var=$var/1024/1024))
+            else
+                (($var=$var/1024))
+            fi
+        done
+        echo -e "${DARKBLUE}*** ${BLUE}Total disk space required: ${WHITE}"$TOTALDSR" MiB${NC}"
+        echo -e "${DARKBLUE}*** ${BLUE}Total download size: ${WHITE}"$TOTALDOWNLOADSIZE" MiB${NC}"
+        echo -e "${DARKBLUE}*** ${BLUE}Total installed size: ${WHITE}"$TOTALINSTSIZE" MiB${NC}"
+        echo -e "${DARKBLUE}*** ${BLUE}Total installed size ( without documentation ): ${WHITE}"$TOTALWODOCINSTSIZE" MiB${NC}"
         if [ "$VEILERASK" -eq 1 ]; then
             echo -ne "\n${YELLOW}||| ${WHITE}Proceed with the installation?[y/n]: "
             read -n 1
@@ -916,11 +905,20 @@ case $1 in
             CONT=0
             if [ ! -d "$VEILERDBPATH/sync/$PACKAGE" ]; then 
                 for ALIAS in $(find $VEILERDBPATH/sync -name "aliases" | xargs grep "$PACKAGE"); do
-                    if [ "$PACKAGE" == "$(echo $ALIAS | sed 's/.*://')" ]; then
-                        PACKAGES+=("$(echo $ALIAS | sed 's/.*sync\///; s/\/.*//')")
+                    if [ "$PACKAGE" == "${ALIAS#*:}" ]; then
+                        PKGPATH=$(dirname $ALIAS)
+                        PACKAGES+=( "${PKGPATH#*sync/}" )
                         CONT=1
                     fi
                 done
+                while read pkgline; do
+                    if [ "$(echo ${pkgline%%->*})" == "$PACKAGE" ]; then
+                        for pkg in "${pkgline##*->}"; do
+                            PACKAGES+=( "$pkg" )
+                        done
+                        CONT=1
+                    fi
+                done < "$VEILERDBPATH/sync/pkggroups"
                 if [ $CONT -eq 1 ]; then continue; fi
                 veiler_stop_animation 
                 log_err noexit "The requested package ${YELLOW}$PACKAGE${WHITE} could not be found on the database"
@@ -1105,7 +1103,7 @@ case $1 in
             echo " \ \/ /  | ----| | | | |_  | ----|  | |    "
             echo "  \__/   |_____  |_| |___| |_____   |_|    "
             echo -e "${NC}"
-            echo -e "${YELLOW}Veiler ${WHITE}version 2.4.0${NC}"
+            echo -e "${YELLOW}Veiler ${WHITE}version 2.4.1${NC}"
     ;;
     search)
         shift
@@ -1187,19 +1185,15 @@ case $1 in
         fi
     ;;
     sync)
-        log_info imp "${YELLOW}|||${WHITE} Syncing package repo"
+        checkifroot
+        log_info imp "${YELLOW}${WHITE} Syncing package repo"
         if [ -d /var/lib/Veiler ]; then
-            pushd /var/lib/Veiler &> /dev/null
+            pushd /tmp &> /dev/null
             trap 'log_err "Could not sync repo!"' ERR
             set -e
             if [ -f db.tar.xz ]; then rm -f db.tar.xz; fi
-            if [ "$VEILERQUIET" -eq 0 ]; then
-                wget -nv "https://github.com/ilovetrees242/Supplements/raw/refs/heads/main/Website/Packages/db.tar.xz"
-                tar -C "$VEILERDBPATH/sync" --strip-components=1 -xvf db.tar.xz
-            else
-                wget -q --show-progress "https://github.com/ilovetrees242/Supplements/raw/refs/heads/main/Website/Packages/db.tar.xz"
-                tar -C "$VEILERDBPATH/sync" --strip-components=1 -xf db.tar.xz
-            fi
+            wget $WGETFLAGS "https://github.com/ilovetrees242/veiler-pkgs/raw/refs/heads/main/db.tar.xz" && [ -d $VEILERDBPATH/sync ] && rm -rf $VEILERDBPATH/sync
+            tar -C "$VEILERDBPATH" --strip-components=1 -xf db.tar.xz
             set +e
             trap - ERR
             popd &> /dev/null
@@ -1253,10 +1247,12 @@ case $1 in
         printf "%s\n" "$(find $VEILERDBPATH/local -type d | sed '1d' | sed 's/.*local\///')"
     ;;
     dumpvars)
+        if [ -z "$VEILERCONFIGPATH" ]; then VEILERCONFIGPATH="/etc/Veiler/veiler.conf"; fi
         echo -e "${YELLOW}DB Path: ${WHITE}$VEILERDBPATH"
         echo -e "${YELLOW}Cache Path: ${WHITE}$VEILERCACHEPATH"
         echo -e "${YELLOW}Prefix: ${WHITE}$VEILERPREFIX"
         echo -e "${YELLOW}Destdir: ${WHITE}$VEILERDEST"
+        echo -e "${YELLOW}Config: ${WHITE}$VEILERCONFIGPATH"
         echo -e "${GRAY}Global useflags: ${WHITE}$USEFLAGS"
         echo -e "${BLUE}Repository: ${WHITE}$PKGREPO"
     ;;
@@ -1276,10 +1272,7 @@ case $1 in
                 if [ -s $PKG/files ]; then ((TOTALINSTALLEDFILES=$TOTALINSTALLEDFILES + $(wc -l $PKG/files | sed 's/\s.*//'))); fi
             done
             unset MOONPKGNAME MOONPKG MOONPKGVERSION SRC DESC INSTALLEDSIZE WODOCINSTALLEDSIZE REQDSKSPC DOWNLOADSIZE
-
-            echo "$($0 pkgs)" > $STATFILE
-            echo "$TOTALINSTALLEDSIZE" >> $STATFILE
-            echo "$TOTALINSTALLEDFILES" >> $STATFILE
+            echo -e "$($0 pkgs)\n$TOTALINSTALLEDSIZE\n$TOTALINSTALLEDFILES" > $STATFILE
         else
             [ ! -s $STATFILE ] && log_info tip "Become root only for this operation" && checkifroot && $0 stat upd
             echo -e "${WHITE}Total installed packages: ${YELLOW}$(sed -n '1p' $STATFILE)${NC}"
@@ -1330,6 +1323,7 @@ case $1 in
         echo -e "${WHITE}list       : List all packages installed${NC}"
         echo -e "${WHITE}stat       : Display information about all the installed packages${NC}"
         echo -e "${WHITE}   -> upd  : Update the stat file manually${NC}"
+        echo -e "${WHITE}groups     : List all groups of packages${NC}"
         echo -e "${YELLOW}Note: ${WHITE}See https://ilovetrees242.github.io/DevHelp/Website/Veiler.html for detailed information${NC}"
 	;;
 	*)
