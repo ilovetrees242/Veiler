@@ -1186,20 +1186,16 @@ case $1 in
     ;;
     sync)
         checkifroot
-        log_info imp "${YELLOW}${WHITE} Syncing package repo"
-        if [ -d /var/lib/Veiler ]; then
-            pushd /tmp &> /dev/null
-            trap 'log_err "Could not sync repo!"' ERR
-            set -e
-            if [ -f db.tar.xz ]; then rm -f db.tar.xz; fi
-            wget $WGETFLAGS "https://github.com/ilovetrees242/veiler-pkgs/raw/refs/heads/main/db.tar.xz" && [ -d $VEILERDBPATH/sync ] && rm -rf $VEILERDBPATH/sync
-            tar -C "$VEILERDBPATH" --strip-components=1 -xf db.tar.xz
-            set +e
-            trap - ERR
-            popd &> /dev/null
-        else
-            log_err "The package manager is not installed. Run the installation script again"
-        fi
+        log_info imp "Syncing package repo"
+        pushd /tmp &> /dev/null
+        trap 'log_err "Could not sync repo!"' ERR
+        set -e
+        if [ -f db.tar.xz ]; then rm -f db.tar.xz; fi
+        wget $WGETFLAGS "https://github.com/ilovetrees242/veiler-pkgs/raw/refs/heads/main/db.tar.xz" && [ -d $VEILERDBPATH/sync ] && rm -rf $VEILERDBPATH/sync
+        tar -C "$VEILERDBPATH" -xf db.tar.xz
+        set +e
+        trap - ERR
+        popd &> /dev/null
     ;;
     rmpkg)
         shift

@@ -9,7 +9,6 @@ set -e
 trap 'echo "Error while installing"' INT ERR TERM
 install -v -m 775 ./Veiler $ROOT/usr/bin/
 install -v -m 775 -d $ROOT/var/db/Veiler/
-install -v -m 775 -d $ROOT/var/lib/Veiler
 install -v -m 775 -d $ROOT/var/db/Veiler/local
 if [ ! -f db.tar.xz ]; then
     wget https://github.com/ilovetrees242/veiler-pkgs/raw/refs/heads/main/db.tar.xz
