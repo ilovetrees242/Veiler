@@ -1,5 +1,6 @@
 # Veiler
-This repository contains code related to my package manager for LFS. I want to use LFS as my main system everyday, yes that's right! Some people do want to daily drive their LFS system but package management is the biggest issue they all encounter. So I created my own for myself, and maybe others soon  
+This repository contains code related to my package manager for LFS. I want to use LFS as my main system everyday, yes that's right! Some people do want to daily drive their LFS system but package management is the biggest issue they all encounter. So I created my own for myself, and maybe others soon 
+<img width="2000" height="2000" alt="image" src="https://github.com/user-attachments/assets/c3f59f5c-f260-450e-89d5-e1d0fba75881" />
 
 # NOTE
 
